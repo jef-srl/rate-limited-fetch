@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0](https://github.com/jef-srl/rate-limited-fetch/compare/v0.2.0...v0.3.0) (2026-12-01)
+
+### Features
+
+* pass the attempt number to detect ([ac5d20d](https://github.com/jef-srl/rate-limited-fetch/commit/ac5d20d7c79caaa5d8a85362727b241bbbeda866))
+
 ## [0.2.0](https://github.com/jef-srl/rate-limited-fetch/compare/v0.1.0...v0.2.0) (2026-12-01)
 
 ## 0.1.0 (2026-12-01)
