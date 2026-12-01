@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.2.0](https://github.com/jef-srl/rate-limited-fetch/compare/v0.1.0...v0.2.0) (2026-12-01)
+
 ## 0.1.0 (2026-12-01)
 
 ### Features
