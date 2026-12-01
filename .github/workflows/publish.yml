@@ -9,6 +9,8 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Must match the environment of the trusted publisher on npmjs.com.
+    environment: Release
     permissions:
       contents: write # GitHub release
       id-token: write # npm trusted publishing (OIDC) and provenance, no token needed
