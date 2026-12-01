@@ -1,0 +1,54 @@
+name: Publish to npm
+
+# Triggered by the tag that `pnpm release` (release-it) pushes.
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # GitHub release
+      id-token: write # npm trusted publishing (OIDC) and provenance, no token needed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:coverage
+
+      # prepublishOnly runs build and size
+      - run: pnpm publish --no-git-checks --provenance --access public
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          export VERSION="${VERSION#v}"
+          # Section of this version: from its "## [x.y.z]" / "## x.y.z" heading to the next one.
+          awk '
+            /^## / {
+              if (found) exit
+              h = substr($0, 4); sub(/^\[/, "", h)
+              if (index(h, ENVIRON["VERSION"] " ") == 1 || index(h, ENVIRON["VERSION"] "]") == 1) found = 1
+              next
+            }
+            found
+          ' CHANGELOG.md > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+      - name: GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md

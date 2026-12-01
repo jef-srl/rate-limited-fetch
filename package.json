@@ -1,0 +1,88 @@
+{
+  "name": "rate-limited-fetch",
+  "version": "0.0.0",
+  "description": "Tiny rate-limited fetch: concurrency limit, per-second throttle, automatic wait and retry on rate limits (HTTP 429 with Retry-After by default, or your own detector). Works in browsers, Node and browser extensions.",
+  "license": "MIT",
+  "author": "JEF S.r.l.",
+  "homepage": "https://github.com/jef-srl/rate-limited-fetch#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jef-srl/rate-limited-fetch.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jef-srl/rate-limited-fetch/issues"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsdown",
+    "size": "node scripts/check-size.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "lint:fix": "eslint src test --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepublishOnly": "pnpm build && pnpm size",
+    "release": "release-it",
+    "release:patch": "release-it patch",
+    "release:minor": "release-it minor",
+    "release:major": "release-it major"
+  },
+  "keywords": [
+    "fetch",
+    "rate-limit",
+    "rate-limiter",
+    "throttle",
+    "concurrency",
+    "retry",
+    "retry-after",
+    "429",
+    "browser-extension"
+  ],
+  "packageManager": "pnpm@12.21.0",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@release-it/conventional-changelog": "^12.0.2",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-prettier": "^5.5.7",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.10.1",
+    "release-it": "^21.1.3",
+    "tsdown": "^0.23.7",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}
