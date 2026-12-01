@@ -83,24 +83,24 @@ describe('getRateLimitedFetch', () => {
     expect(m.calls.map((c) => c.at)).toEqual([0, 300]);
   });
 
-  it('uses a custom detector, sync or async, with the response and the request', async () => {
+  it('uses a custom detector, sync or async, with the response, the request and the attempt', async () => {
     const m = mockFetch([() => new Response('', { status: 503 }), () => new Response('', { status: 503 })]);
-    const seen: [number, string][] = [];
-    const detect: DetectThrottle = (res, req) => {
-      seen.push([res.status, req.url]);
+    const seen: [number, string, number][] = [];
+    const detect: DetectThrottle = (res, req, attempt) => {
+      seen.push([res.status, req.url, attempt]);
       return res.status === 503 ? { reason: 'busy', waitMs: 500 } : undefined;
     };
     const onThrottle = vi.fn();
-    const asyncDetect: DetectThrottle = async (res, req) => detect(res, req);
+    const asyncDetect: DetectThrottle = async (res, req, attempt) => detect(res, req, attempt);
     const f = getRateLimitedFetch({ fetch: m.fn, detect: asyncDetect, onThrottle });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(1000);
     expect((await p).status).toBe(200);
     expect(m.calls.map((c) => c.at)).toEqual([0, 500, 1000]);
     expect(seen).toEqual([
-      [503, URL_A],
-      [503, URL_A],
-      [200, URL_A],
+      [503, URL_A, 1],
+      [503, URL_A, 2],
+      [200, URL_A, 3],
     ]);
     expect(onThrottle).toHaveBeenLastCalledWith({ url: URL_A, attempt: 2, reason: 'busy', waitMs: 500 });
   });

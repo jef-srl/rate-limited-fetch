@@ -46,7 +46,7 @@ The returned function is `typeof fetch`, so you can pass it to any client that a
 
 ## Custom detectors
 
-A detector receives the response and the request, and returns `undefined` when the response is not rate limited, or `{ reason, waitMs? }` when it is. It may be async. When `waitMs` is 0 or missing, `defaultRetryAfterMs` is used.
+A detector receives the response, the request and the attempt number (1 for the first response, 2 for the first retry, and so on), and returns `undefined` when the response is not rate limited, or `{ reason, waitMs? }` when it is. It may be async. When `waitMs` is 0 or missing, `defaultRetryAfterMs` is used.
 
 ```ts
 import { detect429, getRateLimitedFetch, type DetectThrottle } from 'rate-limited-fetch';
@@ -67,6 +67,7 @@ const apiFetch = getRateLimitedFetch({ limit: 4, detect });
 - **Never consume `res`**: read `res.clone()`, otherwise the caller receives a used body.
 - The detector runs while the request still holds its slot, so the pause is set before any queued request can start. Keep it fast.
 - If the detector throws, the error is passed to the caller.
+- `attempt` lets a detector back off, for example doubling the wait when the API does not send `Retry-After`.
 - Passing `detect` replaces `detect429`. Call it from your detector to keep handling 429.
 
 ## How it works

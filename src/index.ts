@@ -31,7 +31,7 @@ export function getRateLimitedFetch(options: RateLimitedFetchOptions = {}): type
       const [res, info] = await scheduler.schedule(
         async (): Promise<[Response, ThrottleInfo | undefined]> => {
           const res = await send(request.clone());
-          const throttled = await detect(res, request);
+          const throttled = await detect(res, request, attempt);
           if (!throttled) return [res, undefined];
           const waitMs = throttled.waitMs || defaultRetryAfterMs;
           // Pause before releasing the slot, so no queued request slips through.

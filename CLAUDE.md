@@ -22,7 +22,7 @@ Run `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, `size` and `s
 
 ## Layout
 
-- `src/index.ts`: `getRateLimitedFetch`. Builds a `Request` once and sends `request.clone()` on each attempt. Calls `detect(res, req)` inside the scheduled job, so the pause is set before the slot is released. Retries go to the head of the queue. A missing or 0 `waitMs` falls back to `defaultRetryAfterMs`.
+- `src/index.ts`: `getRateLimitedFetch`. Builds a `Request` once and sends `request.clone()` on each attempt. Calls `detect(res, req, attempt)` inside the scheduled job, so the pause is set before the slot is released. Retries go to the head of the queue. A missing or 0 `waitMs` falls back to `defaultRetryAfterMs`.
 - `src/scheduler.ts`: closure-based queue that tracks active requests, a 1 s sliding window of start timestamps, the global `pausedUntil`, a single `setTimeout` and AbortSignal removal.
 - `src/detect.ts`: `parseRetryAfter` and the default detector `detect429`. Detectors never consume the response body; they read `res.clone()`.
 - `src/types.ts`: public types.

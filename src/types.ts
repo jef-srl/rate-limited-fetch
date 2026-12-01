@@ -8,9 +8,13 @@ export interface Throttled {
 /**
  * Tells whether a response was rate limited. Returns `undefined` when it was not.
  * It runs while the request still holds its slot, so keep it fast, and it must never consume
- * `res`: read `res.clone()` instead.
+ * `res`: read `res.clone()` instead. `attempt` is 1 for the first response, 2 for the first retry, ...
  */
-export type DetectThrottle = (res: Response, req: Request) => Throttled | undefined | Promise<Throttled | undefined>;
+export type DetectThrottle = (
+  res: Response,
+  req: Request,
+  attempt: number
+) => Throttled | undefined | Promise<Throttled | undefined>;
 
 export interface ThrottleInfo extends Throttled {
   url: string;
