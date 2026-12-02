@@ -2,7 +2,7 @@
 
 `rate-limited-fetch` is a TypeScript library published on npm (MIT). It exposes `makeRateLimitedFetch(options?)`, which returns a `typeof fetch` that limits concurrency (`limit`) and starts per second (`throttle`). When the `detect` function reports a rate limit (default `detect429`: HTTP 429 with `Retry-After`) it pauses every request of that instance and retries.
 
-`shopify-fetch-limited` (repo `jef-srl/shopify-fetch-limited`) depends on this package and only adds a Shopify detector. Behaviour changes here affect it: check it after a release.
+`shopify-fetch-limited` (repo `jef-srl/shopify-fetch-limited`) and `akeneo-fetch-limited` (repo `jef-srl/akeneo-fetch-limited`) depend on this package and only add a detector. Behaviour changes here affect them: check both after a release. The three READMEs list each other under "Related projects": keep them in sync.
 
 ## Commands
 

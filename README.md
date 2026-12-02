@@ -10,7 +10,7 @@ A tiny rate-limited `fetch`. It has zero dependencies and weighs about 1 KB min+
 - **`throttle`** caps how many requests start per second, like p-throttle with `interval: 1000`.
 - **Rate limits**: when a response is rate limited, it pauses **every** request of the instance, then retries the throttled request first. By default this means HTTP 429, waiting for `Retry-After` (decimal seconds or an HTTP date). Pass `detect` to recognise any other signal.
 
-For Shopify, use [`shopify-fetch-limited`](https://www.npmjs.com/package/shopify-fetch-limited), which builds on this package and also handles GraphQL `THROTTLED` errors.
+For Shopify and Akeneo, use the presets listed in [Related projects](#related-projects), which build on this package.
 
 ## Install
 
@@ -80,6 +80,11 @@ const apiFetch = makeRateLimitedFetch({ limit: 4, detect });
 - Each request runs in the async context of its caller, so `AsyncLocalStorage` and tracing (e.g. OpenTelemetry) see the right request even after waiting in the queue.
 - Queuing, dequeuing and aborting cost O(1), so tens of thousands of queued requests stay fast.
 - `parseRetryAfter` and `detect429` are exported as well.
+
+## Related projects
+
+- [`shopify-fetch-limited`](https://www.npmjs.com/package/shopify-fetch-limited): preset for the Shopify APIs. Handles HTTP 429 and GraphQL `THROTTLED`.
+- [`akeneo-fetch-limited`](https://www.npmjs.com/package/akeneo-fetch-limited): preset for the Akeneo Cloud APIs. Handles HTTP 429 with `Retry-After` or an exponential backoff.
 
 ## Development
 
