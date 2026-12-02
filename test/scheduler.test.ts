@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createScheduler } from '../src/scheduler';
 
@@ -121,6 +122,44 @@ describe('createScheduler', () => {
     blocker.finish();
     await p1;
     expect(log).toEqual(['start:blocker']);
+  });
+
+  it('keeps the order of the others when a job in the middle aborts', async () => {
+    const s = createScheduler(1);
+    const log: string[] = [];
+    const blocker = deferred('blocker', log);
+    const ctrl = new AbortController();
+    const jobs = [
+      s.schedule(blocker.task),
+      s.schedule(async () => void log.push('start:a')),
+      s.schedule(async () => void log.push('start:b'), ctrl.signal).catch(() => log.push('aborted:b')),
+      s.schedule(async () => void log.push('start:c')),
+    ];
+    ctrl.abort();
+    blocker.finish();
+    await Promise.all(jobs);
+    expect(log).toEqual(['start:blocker', 'aborted:b', 'start:a', 'start:c']);
+  });
+
+  it("runs the task in the caller's async context", async () => {
+    const s = createScheduler(1);
+    const als = new AsyncLocalStorage<string>();
+    const seen: string[] = [];
+    await Promise.all(
+      ['a', 'b', 'c'].map((id) => als.run(id, () => s.schedule(async () => void seen.push(`${id}=${als.getStore()}`))))
+    );
+    expect(seen).toEqual(['a=a', 'b=b', 'c=c']);
+  });
+
+  it.each([
+    [0, undefined],
+    [-1, undefined],
+    [NaN, undefined],
+    [1.5, undefined],
+    [undefined, 0],
+    [undefined, 0.5],
+  ])('rejects limit %s and throttle %s', (limit, perSecond) => {
+    expect(() => createScheduler(limit, perSecond)).toThrow(TypeError);
   });
 
   it('rejects immediately when the signal is already aborted', async () => {

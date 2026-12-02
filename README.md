@@ -23,9 +23,9 @@ pnpm add rate-limited-fetch
 ## Usage
 
 ```ts
-import { getRateLimitedFetch } from 'rate-limited-fetch';
+import { makeRateLimitedFetch } from 'rate-limited-fetch';
 
-const apiFetch = getRateLimitedFetch({ limit: 4, throttle: 2 });
+const apiFetch = makeRateLimitedFetch({ limit: 4, throttle: 2 });
 
 const res = await apiFetch('https://api.example.com/items');
 ```
@@ -36,20 +36,20 @@ The returned function is `typeof fetch`, so you can pass it to any client that a
 
 | Option                | Default            | Description                                                                                                     |
 | --------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `limit`               | unlimited          | Max concurrent requests                                                                                         |
-| `throttle`            | unlimited          | Max requests started per second                                                                                 |
+| `limit`               | unlimited          | Max concurrent requests. An integer ≥ 1, otherwise `makeRateLimitedFetch` throws a `TypeError`                  |
+| `throttle`            | unlimited          | Max requests started per second. An integer ≥ 1, otherwise `makeRateLimitedFetch` throws a `TypeError`          |
 | `fetch`               | `globalThis.fetch` | fetch implementation, resolved on every call                                                                    |
 | `detect`              | `detect429`        | Rate limit detector, see below                                                                                  |
 | `maxRetries`          | `5`                | Retries after a throttled response. When they run out, the last throttled response is returned without throwing |
 | `defaultRetryAfterMs` | `1000`             | Wait used when the detector does not say how long to wait                                                       |
-| `onThrottle`          | —                  | `({ url, attempt, waitMs, reason }) => void`, called before each retry                                          |
+| `onThrottle`          | —                  | `({ url, attempt, waitMs, reason }) => void`, called before each retry. Errors it throws are ignored            |
 
 ## Custom detectors
 
-A detector receives the response, the request and the attempt number (1 for the first response, 2 for the first retry, and so on), and returns `undefined` when the response is not rate limited, or `{ reason, waitMs? }` when it is. It may be async. When `waitMs` is 0 or missing, `defaultRetryAfterMs` is used.
+A detector receives the response, the request and the attempt number (1 for the first response, 2 for the first retry, and so on), and returns `undefined` when the response is not rate limited, or `{ reason, waitMs? }` when it is. It may be async. When `waitMs` is 0, negative or missing, `defaultRetryAfterMs` is used.
 
 ```ts
-import { detect429, getRateLimitedFetch, type DetectThrottle } from 'rate-limited-fetch';
+import { detect429, makeRateLimitedFetch, type DetectThrottle } from 'rate-limited-fetch';
 
 const detect: DetectThrottle = async (res, req) => {
   const throttled = detect429(res);
@@ -61,22 +61,24 @@ const detect: DetectThrottle = async (res, req) => {
   }
 };
 
-const apiFetch = getRateLimitedFetch({ limit: 4, detect });
+const apiFetch = makeRateLimitedFetch({ limit: 4, detect });
 ```
 
 - **Never consume `res`**: read `res.clone()`, otherwise the caller receives a used body.
 - The detector runs while the request still holds its slot, so the pause is set before any queued request can start. Keep it fast.
-- If the detector throws, the error is passed to the caller.
+- If the detector throws, the response body is cancelled and the error is passed to the caller.
 - `attempt` lets a detector back off, for example doubling the wait when the API does not send `Retry-After`.
 - Passing `detect` replaces `detect429`. Call it from your detector to keep handling 429.
 
 ## How it works
 
-- Each call to `getRateLimitedFetch` creates its own queue. Share one instance per API key or per host, depending on how the API applies its limits.
+- Each call to `makeRateLimitedFetch` makes an independent instance: its own queue, throttle window and pause, shared with no other instance. Share one instance per API key or per host, depending on how the API applies its limits.
 - When a limit is hit, the pause is set before the request releases its slot, so no queued request slips through. In-flight requests can extend the pause but never shorten it.
 - The request body is cloned on every attempt, so POST requests are retried correctly.
 - An `AbortSignal` that fires while the request is queued removes it from the queue and rejects with `signal.reason`.
 - Network errors are passed to the caller and never retried.
+- Each request runs in the async context of its caller, so `AsyncLocalStorage` and tracing (e.g. OpenTelemetry) see the right request even after waiting in the queue.
+- Queuing, dequeuing and aborting cost O(1), so tens of thousands of queued requests stay fast.
 - `parseRetryAfter` and `detect429` are exported as well.
 
 ## Development

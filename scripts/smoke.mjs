@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const esm = await import('../dist/index.js');
 const cjs = createRequire(import.meta.url)('../dist/index.cjs');
 
-for (const [format, { getRateLimitedFetch }] of [
+for (const [format, { makeRateLimitedFetch }] of [
   ['esm', esm],
   ['cjs', cjs],
 ]) {
@@ -25,7 +25,7 @@ for (const [format, { getRateLimitedFetch }] of [
 
   try {
     const throttled = [];
-    const f = getRateLimitedFetch({ limit: 2, throttle: 5, onThrottle: (i) => throttled.push(i) });
+    const f = makeRateLimitedFetch({ limit: 2, throttle: 5, onThrottle: (i) => throttled.push(i) });
     const started = Date.now();
     const res = await f(`http://127.0.0.1:${port}/items`);
     assert.equal(res.status, 200);

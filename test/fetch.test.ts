@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getRateLimitedFetch, type DetectThrottle } from '../src/index';
+import { makeRateLimitedFetch, type DetectThrottle } from '../src/index';
 
 const URL_A = 'https://api.example.com/items';
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -8,6 +8,17 @@ const tooMany = (retryAfter = '2.0') =>
   new Response('{"error":"too many requests"}', { status: 429, headers: { 'Retry-After': retryAfter } });
 
 const ok = (body = '{"ok":true}') => new Response(body, { headers: JSON_HEADERS });
+
+/** A response with a streaming body that records whether it was cancelled. */
+function streaming(status: number) {
+  let cancelled = false;
+  const body = new ReadableStream({
+    cancel: () => {
+      cancelled = true;
+    },
+  });
+  return { response: new Response(body, { status }), cancelled: () => cancelled };
+}
 
 /** Mock fetch that answers from a list of responses and records start times and bodies. */
 function mockFetch(responses: (() => Response)[]) {
@@ -29,10 +40,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('getRateLimitedFetch', () => {
+describe('makeRateLimitedFetch', () => {
   it('passes requests through and returns the untouched response', async () => {
     const m = mockFetch([() => ok('{"items":[]}')]);
-    const f = getRateLimitedFetch({ fetch: m.fn });
+    const f = makeRateLimitedFetch({ fetch: m.fn });
     const res = await f(URL_A);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ items: [] });
@@ -41,7 +52,7 @@ describe('getRateLimitedFetch', () => {
   it('waits Retry-After on 429 and retries', async () => {
     const m = mockFetch([() => tooMany('2.0')]);
     const onThrottle = vi.fn();
-    const f = getRateLimitedFetch({ fetch: m.fn, onThrottle });
+    const f = makeRateLimitedFetch({ fetch: m.fn, onThrottle });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(1999);
     expect(m.calls).toHaveLength(1);
@@ -54,7 +65,7 @@ describe('getRateLimitedFetch', () => {
 
   it('sends the same body again on retry', async () => {
     const m = mockFetch([() => tooMany('1')]);
-    const f = getRateLimitedFetch({ fetch: m.fn });
+    const f = makeRateLimitedFetch({ fetch: m.fn });
     const body = JSON.stringify({ item: { title: 'Hat' } });
     const p = f(URL_A, { method: 'POST', body, headers: JSON_HEADERS });
     await vi.advanceTimersByTimeAsync(1000);
@@ -65,7 +76,7 @@ describe('getRateLimitedFetch', () => {
   it('returns the last throttled response after maxRetries', async () => {
     const m = mockFetch([() => tooMany('1'), () => tooMany('1'), () => tooMany('1')]);
     const onThrottle = vi.fn();
-    const f = getRateLimitedFetch({ fetch: m.fn, maxRetries: 2, onThrottle });
+    const f = makeRateLimitedFetch({ fetch: m.fn, maxRetries: 2, onThrottle });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(5000);
     const res = await p;
@@ -76,7 +87,7 @@ describe('getRateLimitedFetch', () => {
 
   it('uses defaultRetryAfterMs when Retry-After is missing', async () => {
     const m = mockFetch([() => new Response('', { status: 429 })]);
-    const f = getRateLimitedFetch({ fetch: m.fn, defaultRetryAfterMs: 300 });
+    const f = makeRateLimitedFetch({ fetch: m.fn, defaultRetryAfterMs: 300 });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(300);
     await p;
@@ -92,7 +103,7 @@ describe('getRateLimitedFetch', () => {
     };
     const onThrottle = vi.fn();
     const asyncDetect: DetectThrottle = async (res, req, attempt) => detect(res, req, attempt);
-    const f = getRateLimitedFetch({ fetch: m.fn, detect: asyncDetect, onThrottle });
+    const f = makeRateLimitedFetch({ fetch: m.fn, detect: asyncDetect, onThrottle });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(1000);
     expect((await p).status).toBe(200);
@@ -107,25 +118,81 @@ describe('getRateLimitedFetch', () => {
 
   it('replaces the default detector, so 429 is no longer retried', async () => {
     const m = mockFetch([() => tooMany('1')]);
-    const f = getRateLimitedFetch({ fetch: m.fn, detect: () => undefined });
+    const f = makeRateLimitedFetch({ fetch: m.fn, detect: () => undefined });
     expect((await f(URL_A)).status).toBe(429);
     expect(m.calls).toHaveLength(1);
   });
 
-  it('propagates detector errors', async () => {
-    const m = mockFetch([]);
-    const f = getRateLimitedFetch({
+  it('propagates detector errors and frees the response body', async () => {
+    const res = streaming(200);
+    const m = mockFetch([() => res.response]);
+    const f = makeRateLimitedFetch({
       fetch: m.fn,
       detect: () => {
         throw new Error('bad detector');
       },
     });
     await expect(f(URL_A)).rejects.toThrow('bad detector');
+    expect(res.cancelled()).toBe(true);
+  });
+
+  it('falls back to defaultRetryAfterMs when the detector returns a negative wait', async () => {
+    const m = mockFetch([() => new Response('', { status: 503 })]);
+    const detect: DetectThrottle = (res) => (res.status === 503 ? { reason: 'busy', waitMs: -5 } : undefined);
+    const f = makeRateLimitedFetch({ fetch: m.fn, detect, limit: 1, defaultRetryAfterMs: 300 });
+    const p1 = f(`${URL_A}?n=1`);
+    const p2 = f(`${URL_A}?n=2`);
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.all([p1, p2]);
+    expect(m.calls.map((c) => [c.at, new URL(c.url).search])).toEqual([
+      [0, '?n=1'],
+      [300, '?n=1'],
+      [300, '?n=2'],
+    ]);
+  });
+
+  it('still retries and frees the throttled body when onThrottle throws', async () => {
+    const res = streaming(429);
+    const m = mockFetch([() => res.response]);
+    const f = makeRateLimitedFetch({
+      fetch: m.fn,
+      onThrottle: () => {
+        throw new Error('bad callback');
+      },
+    });
+    const p = f(URL_A);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await p).status).toBe(200);
+    expect(m.calls).toHaveLength(2);
+    expect(res.cancelled()).toBe(true);
+  });
+
+  it('throws on invalid limit or throttle', () => {
+    expect(() => makeRateLimitedFetch({ limit: 0 })).toThrow(TypeError);
+    expect(() => makeRateLimitedFetch({ throttle: 0.5 })).toThrow(TypeError);
+  });
+
+  it('keeps instances isolated: a pause or a full queue in one never holds back another', async () => {
+    const m = mockFetch([() => tooMany('5')]);
+    const paused = makeRateLimitedFetch({ fetch: m.fn, limit: 1, throttle: 1 });
+    const other = makeRateLimitedFetch({ fetch: m.fn, limit: 1, throttle: 1 });
+    const p1 = paused(`${URL_A}?n=1`);
+    const p2 = paused(`${URL_A}?n=2`);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await other(`${URL_A}?n=3`)).status).toBe(200);
+    await vi.advanceTimersByTimeAsync(6000);
+    await Promise.all([p1, p2]);
+    expect(m.calls.map((c) => [c.at, new URL(c.url).search])).toEqual([
+      [0, '?n=1'],
+      [0, '?n=3'],
+      [5000, '?n=1'],
+      [6000, '?n=2'],
+    ]);
   });
 
   it('holds back other requests during the pause and retries the throttled one first', async () => {
     const m = mockFetch([() => tooMany('1')]);
-    const f = getRateLimitedFetch({ fetch: m.fn, limit: 1 });
+    const f = makeRateLimitedFetch({ fetch: m.fn, limit: 1 });
     const p1 = f(`${URL_A}?n=1`);
     const p2 = f(`${URL_A}?n=2`);
     await vi.advanceTimersByTimeAsync(999);
@@ -141,7 +208,7 @@ describe('getRateLimitedFetch', () => {
 
   it('applies limit and throttle together', async () => {
     const m = mockFetch([]);
-    const f = getRateLimitedFetch({ fetch: m.fn, limit: 1, throttle: 2 });
+    const f = makeRateLimitedFetch({ fetch: m.fn, limit: 1, throttle: 2 });
     const all = Promise.all(Array.from({ length: 4 }, (_, i) => f(`${URL_A}?n=${i}`)));
     await vi.advanceTimersByTimeAsync(1000);
     await all;
@@ -150,7 +217,7 @@ describe('getRateLimitedFetch', () => {
 
   it('rejects a request aborted while waiting', async () => {
     const m = mockFetch([() => tooMany('5')]);
-    const f = getRateLimitedFetch({ fetch: m.fn });
+    const f = makeRateLimitedFetch({ fetch: m.fn });
     const p1 = f(URL_A);
     await vi.advanceTimersByTimeAsync(0);
     const ctrl = new AbortController();
@@ -170,7 +237,7 @@ describe('getRateLimitedFetch', () => {
       body: { cancel: () => Promise.reject(new Error('already closed')) },
     } as unknown as Response;
     const m = mockFetch([() => broken]);
-    const f = getRateLimitedFetch({ fetch: m.fn });
+    const f = makeRateLimitedFetch({ fetch: m.fn });
     const p = f(URL_A);
     await vi.advanceTimersByTimeAsync(1000);
     expect((await p).status).toBe(200);
@@ -181,7 +248,7 @@ describe('getRateLimitedFetch', () => {
     const fn = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     });
-    const f = getRateLimitedFetch({ fetch: fn as unknown as typeof fetch });
+    const f = makeRateLimitedFetch({ fetch: fn as unknown as typeof fetch });
     await expect(f(URL_A)).rejects.toThrow('Failed to fetch');
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -190,7 +257,7 @@ describe('getRateLimitedFetch', () => {
     const m = mockFetch([]);
     vi.stubGlobal('fetch', m.fn);
     try {
-      const f = getRateLimitedFetch();
+      const f = makeRateLimitedFetch();
       expect((await f(URL_A)).status).toBe(200);
       expect(m.calls).toHaveLength(1);
     } finally {

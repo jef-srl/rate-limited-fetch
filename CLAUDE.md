@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-`rate-limited-fetch` is a TypeScript library published on npm (MIT). It exposes `getRateLimitedFetch(options?)`, which returns a `typeof fetch` that limits concurrency (`limit`) and starts per second (`throttle`). When the `detect` function reports a rate limit (default `detect429`: HTTP 429 with `Retry-After`) it pauses every request of that instance and retries.
+`rate-limited-fetch` is a TypeScript library published on npm (MIT). It exposes `makeRateLimitedFetch(options?)`, which returns a `typeof fetch` that limits concurrency (`limit`) and starts per second (`throttle`). When the `detect` function reports a rate limit (default `detect429`: HTTP 429 with `Retry-After`) it pauses every request of that instance and retries.
 
 `shopify-fetch-limited` (repo `jef-srl/shopify-fetch-limited`) depends on this package and only adds a Shopify detector. Behaviour changes here affect it: check it after a release.
 
@@ -22,8 +22,9 @@ Run `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, `size` and `s
 
 ## Layout
 
-- `src/index.ts`: `getRateLimitedFetch`. Builds a `Request` once and sends `request.clone()` on each attempt. Calls `detect(res, req, attempt)` inside the scheduled job, so the pause is set before the slot is released. Retries go to the head of the queue. A missing or 0 `waitMs` falls back to `defaultRetryAfterMs`.
-- `src/scheduler.ts`: closure-based queue that tracks active requests, a 1 s sliding window of start timestamps, the global `pausedUntil`, a single `setTimeout` and AbortSignal removal.
+- `src/index.ts`: `makeRateLimitedFetch`. Builds a `Request` once and sends `request.clone()` on each attempt. Calls `detect(res, req, attempt)` inside the scheduled job, so the pause is set before the slot is released. Retries go to the head of the queue. A missing, 0 or negative `waitMs` falls back to `defaultRetryAfterMs`. Each call makes an independent instance: no module-level state.
+- `src/scheduler.ts`: closure that tracks active requests, a 1 s sliding window of start timestamps, the global `pausedUntil` and a single `setTimeout`. Each task runs after an `await` in `schedule`, so it keeps the caller's async context (`AsyncLocalStorage`). An abort removes the job from the queue.
+- `src/queue.ts`: `Queue`, a double-ended queue on a circular doubly linked list. Add at either end, shift and remove a node are all O(1). Don't replace it with an `Array`: `shift` and `splice` become O(n) above about 16k items, so long queues turn quadratic.
 - `src/detect.ts`: `parseRetryAfter` and the default detector `detect429`. Detectors never consume the response body; they read `res.clone()`.
 - `src/types.ts`: public types.
 - `test/`: one file per module. `fetch.test.ts` also runs under happy-dom. Use fake timers and inject a mock `fetch`.
@@ -32,7 +33,7 @@ Run `format:check`, `lint`, `typecheck`, `test:coverage`, `build`, `size` and `s
 ## Constraints
 
 - **Zero runtime dependencies.**
-- **Size budget: 1.5 KB min+gzip.** Check `pnpm size` after any change to `src`. Prefer closures and plain arrays over classes.
+- **Size budget: 1.5 KB min+gzip.** Check `pnpm size` after any change to `src`. Prefer closures and plain arrays; a small class is fine when it makes a unit clearer (`Queue` costs about 20 B more than a closure). No `#private` fields: the ES2020 target turns them into WeakMaps.
 - **Runs everywhere, extensions included.** Use only `fetch`, `Request`, `Response`, `Headers`, `setTimeout` and `AbortSignal`. No `window`, `process` or Node APIs in `src`, and no `eval` or `new Function` (blocked by the extension CSP). Never call fetch as a method of another object: use `globalThis.fetch(req)` or a free function, otherwise browsers throw "Illegal invocation".
 - **Published runtime support is Node ≥ 18.** CI checks it with `scripts/smoke.mjs` on Node 18 and 20, because vitest, tsdown and release-it need Node ≥ 22.
 - **100% coverage** of `src` is enforced. Remove unreachable branches instead of excluding them.
