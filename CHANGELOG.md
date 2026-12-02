@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.4.0](https://github.com/jef-srl/rate-limited-fetch/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+### ⚠ BREAKING CHANGES
+
+* getRateLimitedFetch is now makeRateLimitedFetch. An
+  invalid limit or throttle now throws a TypeError.
+
+### Features
+
+* rename getRateLimitedFetch to makeRateLimitedFetch ([0829f83](https://github.com/jef-srl/rate-limited-fetch/commit/0829f833b758b3ccbc9f4a6200a52b11443ccab9))
+
 ## [0.3.0](https://github.com/jef-srl/rate-limited-fetch/compare/v0.2.0...v0.3.0) (2026-12-01)
 
 ### Features

@@ -1,6 +1,6 @@
 {
   "name": "rate-limited-fetch",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Tiny rate-limited fetch: concurrency limit, per-second throttle, automatic wait and retry on rate limits (HTTP 429 with Retry-After by default, or your own detector). Works in browsers, Node and browser extensions.",
   "license": "MIT",
   "author": "JEF S.r.l.",
